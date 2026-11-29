@@ -21,7 +21,7 @@ class MazeConfig:
         utils.validate_positive(height, "HEIGHT")
 
         if not output_file.strip():
-            raise utils("OUTPUT_FILE value cannot be empty.")
+            raise utils.ConfigError("OUTPUT_FILE value cannot be empty.")
 
         if entry == exit_pos:
             raise utils.ConfigError(
