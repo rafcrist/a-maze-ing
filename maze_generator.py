@@ -1,6 +1,8 @@
 import random
+import sys
 from collections import deque
-
+import maze_display_utils as display_utils
+from maze_display_utils import MazeColors
 
 class MazeGenerator:
     """Creates the base structure for a maze and validates cell access."""
@@ -11,17 +13,50 @@ class MazeGenerator:
     WEST = 8
     ALL_WALLS = NORTH | EAST | SOUTH | WEST
 
-    def __init__(self, width: int, height: int,
-                 seed: int | None = None) -> None:
+    def __init__(self, 
+                width: int,
+                height: int,
+                entry: tuple[int, int],
+                exit: tuple[int, int],
+                seed: int | None = None) -> None:
         """Initialize the maze with width, height, and all walls closed."""
         self.width = width
         self.height = height
+        self.entry = entry
+        self.exit = exit
         self.rng = random.Random(seed)
+        
 
         self.grid: list[list[int]] = []
         for _ in range(self.height):
             line = [self.ALL_WALLS] * self.width
             self.grid.append(line)
+
+        self.pattern_cells = self.create_42_pattern()
+
+    def create_42_pattern(self) -> set[tuple[int, int]]:
+        """Return the centered coordinates of the closed 42 cells."""
+        mask = (
+            "#.#.###",
+            "#.#...#",
+            "###.###",
+            "..#.#..",
+            "..#.###",
+        )
+        pattern_width = len(mask[0])
+        pattern_height = len(mask)
+        if (self.width < pattern_width + 2
+                or self.height < pattern_height + 2):
+            return (set())
+
+        start_x = self.width // 2 - pattern_width // 2
+        start_y = self.height // 2 - pattern_height // 2
+        cells: set[tuple[int, int]] = set()
+        for y, row in enumerate(mask):
+            for x, char in enumerate(row):
+                if (char == "#"):
+                    cells.add((start_x + x, start_y + y))
+        return (cells)
 
     def is_valid_position(self, x: int, y: int) -> bool:
         """Check if the given position is inside the maze."""
@@ -56,6 +91,18 @@ class MazeGenerator:
             return
         if wall == self.EAST and x == self.width - 1:
             return
+        offsets = {
+            self.NORTH: (0, -1),
+            self.EAST: (1, 0),
+            self.SOUTH: (0, 1),
+            self.WEST: (-1, 0),
+        }
+        if (wall not in offsets):
+            return
+        dx, dy = offsets[wall]
+        if ((x, y) in self.pattern_cells
+                or (x + dx, y + dy) in self.pattern_cells):
+            return
         cell = self.get_cell(x, y)
         cell = cell & ~wall
         self.grid[y][x] = cell
@@ -85,7 +132,12 @@ class MazeGenerator:
                 self.grid[ny][nx] = self.grid[ny][nx] & ~self.NORTH
 
     def generate(self) -> None:
+        if (not self.pattern_cells):
+            print("Error: maze too small for the 42 pattern.",
+                  file=sys.stderr)
+
         visited = {(0, 0)}
+        visited.update(self.pattern_cells)
         stack = [(0, 0)]
 
         while (stack):
@@ -166,26 +218,8 @@ class MazeGenerator:
             output.write(f"{exit[0]},{exit[1]}\n")
             output.write(" ".join(path) + "\n")
 
-    def display(self) -> None:
-        """Display the maze using ASCII characters."""
-        for y in range(self.height):
-            top = ""
-            for x in range(self.width):
-                if self.has_wall(x, y, self.NORTH):
-                    top += "+---"
-                else:
-                    top += "+   "
-            print(top + "+")
-
-            side = ""
-            for x in range(self.width):
-                if self.has_wall(x, y, self.WEST):
-                    side += "|   "
-                else:
-                    side += "    "
-
-            print(side + "|")
-        print("+" + "---+" * self.width)
+    def display(self, colors: MazeColors | None = None) -> None:
+        display_utils.display(self.grid, self.entry, self.exit, colors)
 
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
@@ -235,21 +269,3 @@ class MazeGenerator:
             current = previous
         path.reverse()
         return (path)
-
-
-if __name__ == "__main__":
-    maze = MazeGenerator(5, 5, seed=100)
-    maze.generate()
-    maze.display()
-
-    path = maze.solve((0, 0), (4, 4))
-
-    print("Shortest path:", path)
-    print("Total moves:", len(path))
-
-    print(maze.solve((0, 0), (0, 0)))
-    print(maze.solve((0, 0), (1, 0)))
-    print(maze.solve((4, 4), (0, 0)))
-
-    closed_maze = MazeGenerator(5, 5)
-    print(closed_maze.solve((0, 0), (4, 4)))

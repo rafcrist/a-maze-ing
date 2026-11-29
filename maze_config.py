@@ -1,13 +1,7 @@
 from typing import Optional
 
 from entry_parser import read_raw_config
-from parser_utils import (
-    ConfigError,
-    parse_bool,
-    parse_coords,
-    parse_int,
-    validate_positive,
-)
+import parser_utils as utils
 
 
 class MazeConfig:
@@ -23,25 +17,25 @@ class MazeConfig:
         perfect: bool,
         seed: Optional[int] = None,
     ) -> None:
-        validate_positive(width, "WIDTH")
-        validate_positive(height, "HEIGHT")
+        utils.validate_positive(width, "WIDTH")
+        utils.validate_positive(height, "HEIGHT")
 
         if not output_file.strip():
-            raise ConfigError("OUTPUT_FILE value cannot be empty.")
+            raise utils("OUTPUT_FILE value cannot be empty.")
 
         if entry == exit_pos:
-            raise ConfigError(
+            raise utils.ConfigError(
                 f"ENTRY and EXIT coordinates must be distinct, got {entry}."
             )
 
         for pos_name, pos in [("ENTRY", entry), ("EXIT", exit_pos)]:
             x, y = pos
             if x < 0 or y < 0:
-                raise ConfigError(
+                raise utils.ConfigError(
                     f"{pos_name} coordinates ({x}, {y}) cannot be negative."
                 )
             if x >= width or y >= height:
-                raise ConfigError(
+                raise utils.ConfigError(
                     f"{pos_name} coordinates ({x}, {y}) exceed maze "
                     f"dimensions (width={width}, height={height})."
                 )
@@ -59,26 +53,26 @@ class MazeConfig:
         """Factory method that builds a MazeConfig from a config file."""
         raw_values, line_numbers = read_raw_config(filename)
 
-        width = parse_int(
+        width = utils.parse_int(
             raw_values["WIDTH"], "WIDTH", line_numbers["WIDTH"]
         )
-        height = parse_int(
+        height = utils.parse_int(
             raw_values["HEIGHT"], "HEIGHT", line_numbers["HEIGHT"]
         )
-        entry = parse_coords(
+        entry = utils.parse_coords(
             raw_values["ENTRY"], "ENTRY", line_numbers["ENTRY"]
         )
-        exit_pos = parse_coords(
+        exit_pos = utils.parse_coords(
             raw_values["EXIT"], "EXIT", line_numbers["EXIT"]
         )
         output_file = raw_values["OUTPUT_FILE"]
-        perfect = parse_bool(
+        perfect = utils.parse_bool(
             raw_values["PERFECT"], "PERFECT", line_numbers["PERFECT"]
         )
 
         seed: Optional[int] = None
         if "SEED" in raw_values:
-            seed = parse_int(
+            seed = utils.parse_int(
                 raw_values["SEED"], "SEED", line_numbers["SEED"]
             )
 
