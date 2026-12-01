@@ -123,6 +123,20 @@ def build_bottom_border(last_row: list[int], wall_block: str = WALL) -> list[str
     return line_parts
 
 
+def clean_isolated_corners(grid: list[list[str]]) -> None:
+    """Remove cantos (interseções) sem nenhuma parede conectada."""
+    rows = len(grid)
+    cols = len(grid[0])
+    for r in range(0, rows, 2):
+        for c in range(0, cols, 2):
+            has_up = r > 0 and grid[r - 1][c] != EMPTY
+            has_down = r < rows - 1 and grid[r + 1][c] != EMPTY
+            has_left = c > 0 and grid[r][c - 1] != EMPTY
+            has_right = c < cols - 1 and grid[r][c + 1] != EMPTY
+            if not (has_up or has_down or has_left or has_right):
+                grid[r][c] = EMPTY
+
+
 @paint_closed_cells
 def build_grid(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
     """Monta o grid completo do labirinto antes de imprimir."""
@@ -134,6 +148,7 @@ def build_grid(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
         grid.append(build_middle_section(row, wall_block))
 
     grid.append(build_bottom_border(maze[-1], wall_block))
+    clean_isolated_corners(grid)
     return grid
 
 

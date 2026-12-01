@@ -1,8 +1,10 @@
 import random
 import sys
 from collections import deque
+
 import maze_display_utils as display_utils
 from maze_display_utils import MazeColors
+
 
 class MazeGenerator:
     """Creates the base structure for a maze and validates cell access."""
@@ -12,6 +14,12 @@ class MazeGenerator:
     SOUTH = 4
     WEST = 8
     ALL_WALLS = NORTH | EAST | SOUTH | WEST
+    DIRECTIONS = {
+        NORTH: (0, -1),
+        EAST: (1, 0),
+        SOUTH: (0, 1),
+        WEST: (-1, 0),
+    }
 
     def __init__(self, 
                 width: int,
@@ -80,58 +88,51 @@ class MazeGenerator:
             return (True)
         return (False)
 
-    def remove_wall(self, x: int, y: int, wall: int) -> None:
-        if not (self.is_valid_position(x, y)):
-            return
+    def is_border_wall(self, x: int, y: int, wall: int) -> bool:
+        """Check if the given wall lies on the outer border of the maze."""
         if wall == self.NORTH and y == 0:
-            return
+            return True
         if wall == self.SOUTH and y == self.height - 1:
-            return
+            return True
         if wall == self.WEST and x == 0:
-            return
+            return True
         if wall == self.EAST and x == self.width - 1:
+            return True
+        return False
+
+    def remove_wall(self, x: int, y: int, wall: int) -> None:
+        if not self.is_valid_position(x, y):
             return
-        offsets = {
-            self.NORTH: (0, -1),
-            self.EAST: (1, 0),
-            self.SOUTH: (0, 1),
-            self.WEST: (-1, 0),
-        }
-        if (wall not in offsets):
+        if self.is_border_wall(x, y, wall):
             return
-        dx, dy = offsets[wall]
+        if wall not in self.DIRECTIONS:
+            return
+        dx, dy = self.DIRECTIONS[wall]
+        nx, ny = x + dx, y + dy
         if ((x, y) in self.pattern_cells
-                or (x + dx, y + dy) in self.pattern_cells):
+                or (nx, ny) in self.pattern_cells):
             return
-        cell = self.get_cell(x, y)
-        cell = cell & ~wall
-        self.grid[y][x] = cell
 
-        if (wall == self.EAST):
-            nx = x + 1
-            ny = y
-            if (self.is_valid_position(nx, ny)):
-                self.grid[ny][nx] = self.grid[ny][nx] & ~self.WEST
+        self.grid[y][x] &= ~wall
+        if self.is_valid_position(nx, ny):
+            opposite = (wall << 2) if wall < 4 else (wall >> 2)
+            self.grid[ny][nx] &= ~opposite
 
-        elif (wall == self.WEST):
-            nx = x - 1
-            ny = y
-            if (self.is_valid_position(nx, ny)):
-                self.grid[ny][nx] = self.grid[ny][nx] & ~self.EAST
+    def add_wall(self, x: int, y: int, wall: int) -> None:
+        """Add a wall to (x, y) and the opposite wall to its neighbor."""
+        if not self.is_valid_position(x, y):
+            return
+        if wall not in self.DIRECTIONS:
+            return
+        dx, dy = self.DIRECTIONS[wall]
+        nx, ny = x + dx, y + dy
 
-        elif (wall == self.NORTH):
-            nx = x
-            ny = y - 1
-            if (self.is_valid_position(nx, ny)):
-                self.grid[ny][nx] = self.grid[ny][nx] & ~self.SOUTH
+        self.grid[y][x] |= wall
+        if self.is_valid_position(nx, ny):
+            opposite = (wall << 2) if wall < 4 else (wall >> 2)
+            self.grid[ny][nx] |= opposite
 
-        elif (wall == self.SOUTH):
-            nx = x
-            ny = y + 1
-            if (self.is_valid_position(nx, ny)):
-                self.grid[ny][nx] = self.grid[ny][nx] & ~self.NORTH
-
-    def generate(self) -> None:
+    def generate_perfect(self) -> None:
         if (not self.pattern_cells):
             print("Error: maze too small for the 42 pattern.",
                   file=sys.stderr)
@@ -211,8 +212,7 @@ class MazeGenerator:
     ) -> None:
         """Write maze data using the required output format."""
         with open(filename, "w", encoding="utf-8") as output:
-            for row in self.encode_hex_grid():
-                output.write(row + "\n")
+            output.writelines(row + "\n" for row in self.encode_hex_grid())
             output.write("\n")
             output.write(f"{entry[0]},{entry[1]}\n")
             output.write(f"{exit[0]},{exit[1]}\n")
@@ -269,3 +269,94 @@ class MazeGenerator:
             current = previous
         path.reverse()
         return (path)
+
+    def __destroy_close_paths(self) -> None:
+        """Open dead-ends (3-wall cells) to create an imperfect Pac-Man-like maze."""
+        for y in range(self.height):
+            for x in range(self.width):
+                cell = self.grid[y][x]
+                if cell.bit_count() != 3:
+                    continue
+
+                candidates = [
+                    wall for wall, (dx, dy) in self.DIRECTIONS.items()
+                    if (cell & wall)
+                    and not self.is_border_wall(x, y, wall)
+                    and (x + dx, y + dy) not in self.pattern_cells
+                ]
+                if candidates:
+                    self.remove_wall(x, y, self.rng.choice(candidates))
+
+    def __can_break_wall(self, x: int, y: int, wall: int) -> bool:
+        """Return True if the wall at (x, y) does not touch the 42 pattern."""
+        dx, dy = self.DIRECTIONS[wall]
+        return (
+            (x, y) not in self.pattern_cells
+            and (x + dx, y + dy) not in self.pattern_cells
+        )
+
+    def __break_wall_sequence(
+        self,
+        cells: list[tuple[int, int]],
+        wall: int,
+        max_run: int,
+    ) -> None:
+        """Break runs of `max_run` consecutive cells that share `wall`."""
+        streak: list[tuple[int, int]] = []
+
+        for x, y in cells:
+            if not (self.grid[y][x] & wall):
+                streak.clear()
+                continue
+
+            streak.append((x, y))
+            if len(streak) < max_run:
+                continue
+
+            breakable = [
+                (cx, cy) for cx, cy in streak
+                if self.__can_break_wall(cx, cy, wall)
+            ]
+            if breakable:
+                chosen = self.rng.choice(breakable)
+                self.remove_wall(chosen[0], chosen[1], wall)
+                streak = streak[streak.index(chosen) + 1:]
+            else:
+                streak.pop(0)
+
+    def __break_long_walls(self, max_run: int = 3) -> None:
+        """Break long horizontal and vertical walls across rows and columns."""
+        for y in range(self.height - 1):
+            row = [(x, y) for x in range(self.width)]
+            self.__break_wall_sequence(row, self.SOUTH, max_run)
+
+        for x in range(self.width - 1):
+            col = [(x, y) for y in range(self.height)]
+            self.__break_wall_sequence(col, self.EAST, max_run)
+
+    def __is_open_3x3(self, center_x: int, center_y: int) -> bool:
+        """Check if the 3x3 block centered at (center_x, center_y) has no internal walls."""
+        start_x = center_x - 1
+        start_y = center_y - 1
+        for y in range(start_y, start_y + 3):
+            for x in range(start_x, start_x + 3):
+                if x < start_x + 2 and (self.grid[y][x] & self.EAST):
+                    return False
+                if y < start_y + 2 and (self.grid[y][x] & self.SOUTH):
+                    return False
+        return True
+
+    def __fix_open_3x3(self) -> None:
+        """Break any open 3x3 area by adding one random wall to its center cell."""
+        walls = tuple(self.DIRECTIONS)
+        for y in range(1, self.height - 1):
+            for x in range(1, self.width - 1):
+                if self.grid[y][x] == 0 and self.__is_open_3x3(x, y):
+                    self.add_wall(x, y, self.rng.choice(walls))
+
+    def generate_imperfect(self) -> None:
+        """Generate an imperfect Pac-Man-like maze."""
+        self.generate_perfect()
+        self.__destroy_close_paths()
+        self.__break_long_walls()
+        self.__fix_open_3x3()

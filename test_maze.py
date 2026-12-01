@@ -19,14 +19,14 @@ if __name__ == "__main__":
             maze_config.exit,
             seed=maze_config.seed,
         )
-        maze.generate()
+        maze.generate_imperfect()
         path = maze.solve(maze_config.entry, maze_config.exit)
         maze.write_output_file(
             maze_config.output_file,
             maze_config.entry,
             maze_config.exit,
             path,
-        )
+        )   
         maze.display(MazeColors())
     except ConfigError as err:
         print(f"ConfigError: {err}", file=sys.stderr)
