@@ -41,7 +41,7 @@ def colorize(text: str, color: ColorName | None) -> str:
 
 
 def has_wall(cell: int, direction: int) -> bool:
-    """Verifica se uma célula possui parede na direção informada."""
+    """Verifica se uma celula possui parede na direção informada."""
     return (cell & direction) != 0
 
 
@@ -124,7 +124,7 @@ def build_bottom_border(last_row: list[int], wall_block: str = WALL) -> list[str
 
 
 def clean_isolated_corners(grid: list[list[str]]) -> None:
-    """Remove cantos (interseções) sem nenhuma parede conectada."""
+    """Remove cantos sem nenhuma parede conectada."""
     rows = len(grid)
     cols = len(grid[0])
     for r in range(0, rows, 2):

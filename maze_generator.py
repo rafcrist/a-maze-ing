@@ -223,20 +223,16 @@ class MazeGenerator:
         path.reverse()
         return (path)
 
-    def __destroy_close_paths(self) -> None:
-        """Open dead-ends (3-wall cells)"""
+    def __destroy_dead_ends(self) -> None:
+        """abrir celulas com 3 paredes fechadas"""
+        walls = [self.NORTH, self.SOUTH, self.WEST, self.EAST]
         for y in range(self.height):
             for x in range(self.width):
                 cell = self.grid[y][x]
-                if cell.bit_count() != 3:
+                if cell not in {0b0111, 0b1011, 0b1101, 0b1110}:
                     continue
-
-                candidates = [
-                    wall for wall in self.DIRECTIONS
-                    if (cell & wall) and not self.is_border_wall(x, y, wall)
-                ]
-                if candidates:
-                    self.remove_wall(x, y, self.rng.choice(candidates))
+                else:
+                    self.remove_wall(x, y, self.rng.choice(walls))
 
     def __break_wall_sequence(
         self,
@@ -244,7 +240,7 @@ class MazeGenerator:
         wall: int,
         max_run: int,
     ) -> None:
-        """Break runs of `max_run` consecutive cells that share `wall`."""
+        """quebrar paredes com posição igual em um vetor em uma sequencia > 3"""
         streak: list[tuple[int, int]] = []
 
         for x, y in cells:
@@ -261,7 +257,7 @@ class MazeGenerator:
             streak = streak[streak.index(chosen) + 1:]
 
     def __break_long_walls(self, max_run: int = 3) -> None:
-        """Break long horizontal and vertical walls across rows and columns."""
+        """chama '__break_wall_sequence()' para eixo x e y"""
         for y in range(self.height - 1):
             row = [(x, y) for x in range(self.width)]
             self.__break_wall_sequence(row, self.SOUTH, max_run)
@@ -271,7 +267,7 @@ class MazeGenerator:
             self.__break_wall_sequence(col, self.EAST, max_run)
 
     def __is_open_3x3(self, center_x: int, center_y: int) -> bool:
-        """Check if the 3x3 block centered at (center_x, center_y) has no internal walls."""
+        """para uma coordenada verifica se esta em um grid com 3 celulas vazias"""
         start_x = center_x - 1
         start_y = center_y - 1
         for y in range(start_y, start_y + 3):
@@ -283,7 +279,7 @@ class MazeGenerator:
         return True
 
     def __fix_open_3x3(self) -> None:
-        """Break any open 3x3 area by adding one random wall to its center cell."""
+        """verifica se uma celula sem paredes esta no centro de 3x3 vazio e adiciona uma parede"""
         walls = tuple(self.DIRECTIONS)
         for y in range(1, self.height - 1):
             for x in range(1, self.width - 1):
@@ -291,8 +287,7 @@ class MazeGenerator:
                     self.__add_wall(x, y, self.rng.choice(walls))
 
     def generate_imperfect(self) -> None:
-        """Generate an imperfect Pac-Man-like maze."""
         self.generate_perfect()
-        self.__destroy_close_paths()
+        self.__destroy_dead_ends()
         self.__break_long_walls()
         self.__fix_open_3x3()
