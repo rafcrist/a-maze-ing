@@ -2,9 +2,6 @@ import random
 import sys
 from collections import deque
 
-import maze_display_utils as display_utils
-from maze_display_utils import MazeColors
-
 
 class MazeGenerator:
     """Creates the base structure for a maze and validates cell access."""
@@ -21,26 +18,29 @@ class MazeGenerator:
         WEST: (-1, 0),
     }
 
-    def __init__(self, 
-                width: int,
-                height: int,
-                entry: tuple[int, int],
-                exit: tuple[int, int],
-                seed: int | None = None) -> None:
+    def __init__(self, width: int, height: int,
+                 entry: tuple[int, int],
+                 exit: tuple[int, int],
+                 seed: int | None = None,
+                 perfect: bool = False) -> None:
         """Initialize the maze with width, height, and all walls closed."""
         self.width = width
         self.height = height
         self.entry = entry
         self.exit = exit
         self.rng = random.Random(seed)
-        
+        self.perfect = perfect
 
+        self.reset_grid()
+
+        self.pattern_cells = self.create_42_pattern()
+
+    def reset_grid(self) -> None:
+        """Reset all maze cells to closed walls."""
         self.grid: list[list[int]] = []
         for _ in range(self.height):
             line = [self.ALL_WALLS] * self.width
             self.grid.append(line)
-
-        self.pattern_cells = self.create_42_pattern()
 
     def create_42_pattern(self) -> set[tuple[int, int]]:
         """Return the centered coordinates of the closed 42 cells."""
@@ -176,9 +176,6 @@ class MazeGenerator:
             output.write(f"{exit[0]},{exit[1]}\n")
             output.write(" ".join(path) + "\n")
 
-    def display(self, colors: MazeColors | None = None) -> None:
-        display_utils.display(self.grid, self.entry, self.exit, colors)
-
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
         queue = deque([entry])
@@ -222,6 +219,14 @@ class MazeGenerator:
             current = previous
         path.reverse()
         return (path)
+
+    def generate(self) -> None:
+        if (self.perfect is True):
+            self.reset_grid()
+            self.generate_perfect()
+        else:
+            self.reset_grid()
+            self.generate_imperfect()
 
     def __destroy_dead_ends(self) -> None:
         """abrir celulas com 3 paredes fechadas"""

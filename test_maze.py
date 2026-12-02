@@ -5,6 +5,7 @@ from maze_config import MazeConfig
 from maze_display_utils import MazeColors
 from maze_generator import MazeGenerator
 from parser_utils import ConfigError
+import maze_display_utils as display_utils
 
 
 if __name__ == "__main__":
@@ -18,16 +19,18 @@ if __name__ == "__main__":
             maze_config.entry,
             maze_config.exit,
             seed=maze_config.seed,
+            perfect=maze_config.perfect,
         )
-        maze.generate_imperfect()
+        maze.generate()
         path = maze.solve(maze_config.entry, maze_config.exit)
         maze.write_output_file(
             maze_config.output_file,
             maze_config.entry,
             maze_config.exit,
             path,
-        )   
-        maze.display(MazeColors())
+        )
+        colors = MazeColors()
+        display_utils.display(maze.grid, maze.entry, maze.exit, colors)
     except ConfigError as err:
         print(f"ConfigError: {err}", file=sys.stderr)
         sys.exit(1)
