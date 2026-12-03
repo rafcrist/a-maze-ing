@@ -41,6 +41,7 @@ class MazeGenerator:
             self.grid.append(line)
 
         self.pattern_cells = self.create_42_pattern()
+        self.solution: list[str] = []
 
     def create_42_pattern(self) -> set[tuple[int, int]]:
         """Return the centered coordinates of the closed 42 cells."""
@@ -119,6 +120,7 @@ class MazeGenerator:
 
         self.grid[y][x] &= ~wall
         self.grid[ny][nx] &= ~self.__opposite_wall(wall)
+        self.solution = []
         return True
 
     def __add_wall(self, x: int, y: int, wall: int) -> None:
@@ -127,6 +129,7 @@ class MazeGenerator:
         nx, ny = x + dx, y + dy
         self.grid[y][x] |= wall
         self.grid[ny][nx] |= self.__opposite_wall(wall)
+        self.solution = []
 
     def generate_perfect(self) -> None:
         if (not self.pattern_cells):
@@ -184,6 +187,8 @@ class MazeGenerator:
 
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
+        if entry == self.entry and exit == self.exit and self.solution:
+            return self.solution
         queue = deque([entry])
         visited = {entry}
         parents: dict[tuple[int, int], tuple[int, int]] = {}
@@ -224,6 +229,8 @@ class MazeGenerator:
                 path.append("E")
             current = previous
         path.reverse()
+        if entry == self.entry and exit == self.exit:
+            self.solution = path
         return (path)
 
     def __destroy_dead_ends(self) -> None:
@@ -290,8 +297,84 @@ class MazeGenerator:
                 if self.grid[y][x] == 0 and self.__is_open_3x3(x, y):
                     self.__add_wall(x, y, self.rng.choice(walls))
 
+    def __reachable_cells(
+        self, start: tuple[int, int]
+    ) -> set[tuple[int, int]]:
+        """Return all cells reachable from start through open passages."""
+        visited: set[tuple[int, int]] = {start}
+        queue: deque[tuple[int, int]] = deque([start])
+
+        while queue:
+            x, y = queue.popleft()
+            cell = self.grid[y][x]
+            for wall, (dx, dy) in self.DIRECTIONS.items():
+                if cell & wall:
+                    continue
+                neighbor = (x + dx, y + dy)
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+
+        return visited
+
+    def __path_edges(self, path: list[str]) -> list[tuple[int, int, int]]:
+        """Convert a direction path from entry into (x, y, wall) edges."""
+        wall_by_letter: dict[str, int] = {
+            "N": self.NORTH,
+            "E": self.EAST,
+            "S": self.SOUTH,
+            "W": self.WEST,
+        }
+        edges: list[tuple[int, int, int]] = []
+        x, y = self.entry
+
+        for step in path:
+            wall = wall_by_letter[step]
+            edges.append((x, y, wall))
+            dx, dy = self.DIRECTIONS[wall]
+            x += dx
+            y += dy
+
+        return edges
+
+    def __ensure_two_routes(self) -> None:
+        """Ensure at least two independent routes from entry to exit."""
+        while True:
+            first_path = self.solve(self.entry, self.exit)
+            if not first_path:
+                return
+
+            grid_backup = [row.copy() for row in self.grid]
+
+            for x, y, wall in self.__path_edges(first_path):
+                self.__add_wall(x, y, wall)
+
+            second_path = self.solve(self.entry, self.exit)
+            island = (
+                set() if second_path
+                else self.__reachable_cells(self.entry)
+            )
+
+            self.grid = grid_backup
+            if second_path:
+                self.solution = first_path
+                return
+            self.solution = []
+
+            frontier: list[tuple[int, int, int]] = []
+            for x, y in sorted(island):
+                cell = self.grid[y][x]
+                for wall, (dx, dy) in self.DIRECTIONS.items():
+                    if (cell & wall) and (x + dx, y + dy) not in island:
+                        frontier.append((x, y, wall))
+
+            self.rng.shuffle(frontier)
+            if not any(self.remove_wall(x, y, w) for x, y, w in frontier):
+                return
+
     def generate_imperfect(self) -> None:
         self.generate_perfect()
         self.__destroy_dead_ends()
         self.__break_long_walls()
+        self.__ensure_two_routes()
         self.__fix_open_3x3()
