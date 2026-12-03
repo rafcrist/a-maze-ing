@@ -2,7 +2,7 @@
 import sys
 
 from maze_config import MazeConfig
-from maze_display_utils import MazeColors
+from maze_display import MazeColors
 from maze_generator import MazeGenerator
 from parser_utils import ConfigError
 

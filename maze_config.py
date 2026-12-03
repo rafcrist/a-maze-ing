@@ -1,6 +1,6 @@
 from typing import Optional
 
-from entry_parser import read_raw_config
+from read_file import read_raw_config
 import parser_utils as utils
 
 
@@ -40,13 +40,13 @@ class MazeConfig:
                     f"dimensions (width={width}, height={height})."
                 )
 
-        self._width = width
-        self._height = height
-        self._entry = entry
-        self._exit = exit_pos
-        self._output_file = output_file
-        self._perfect = perfect
-        self._seed = seed
+        self.__width = width
+        self.__height = height
+        self.__entry = entry
+        self.__exit = exit_pos
+        self.__output_file = output_file
+        self.__perfect = perfect
+        self.__seed = seed
 
     @classmethod
     def from_file(cls, filename: str) -> "MazeConfig":
@@ -88,31 +88,31 @@ class MazeConfig:
 
     @property
     def width(self) -> int:
-        return self._width
+        return self.__width
 
     @property
     def height(self) -> int:
-        return self._height
+        return self.__height
 
     @property
     def entry(self) -> tuple[int, int]:
-        return self._entry
+        return self.__entry
 
     @property
     def exit(self) -> tuple[int, int]:
-        return self._exit
+        return self.__exit
 
     @property
     def output_file(self) -> str:
-        return self._output_file
+        return self.__output_file
 
     @property
     def perfect(self) -> bool:
-        return self._perfect
+        return self.__perfect
 
     @property
     def seed(self) -> Optional[int]:
-        return self._seed
+        return self.__seed
 
     def __repr__(self) -> str:
         return (

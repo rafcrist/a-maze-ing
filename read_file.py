@@ -32,6 +32,7 @@ def read_raw_config(
                     )
 
                 key, value = current_line.split("=", 1)
+                "Nomalizing values under"
                 current_key = key.strip().upper()
                 current_value = value.strip()
 

@@ -23,6 +23,13 @@ WALL: str = "██"
 EMPTY: str = "  "
 POINT: str = "██"
 
+PATH_STEPS: dict[str, tuple[int, int]] = {
+    "N": (0, -1),
+    "E": (1, 0),
+    "S": (0, 1),
+    "W": (-1, 0),
+}
+
 
 @dataclass
 class MazeColors:
@@ -31,6 +38,7 @@ class MazeColors:
     closed: ColorName | None = "purple"
     entry: ColorName | None = "green"
     exit: ColorName | None = "red"
+    path: ColorName | None = "blue"
 
 
 def colorize(text: str, color: ColorName | None) -> str:
@@ -75,6 +83,26 @@ def mark_cell(grid: list[list[str]], position: tuple[int, int], color: ColorName
     grid[center_row][center_col] = colorize(POINT, color)
 
 
+def mark_path(
+    grid: list[list[str]],
+    entry: tuple[int, int],
+    path: list[str],
+    color: ColorName | None,
+) -> None:
+    """Desenha uma linha contínua do caminho a partir da entrada."""
+    x, y = entry
+    colored_point = colorize(POINT, color)
+
+    for direction in path:
+        dx, dy = PATH_STEPS[direction]
+        mark_cell(grid, (x, y), color)
+        grid[y * 2 + 1 + dy][x * 2 + 1 + dx] = colored_point
+        x += dx
+        y += dy
+
+    mark_cell(grid, (x, y), color)
+
+
 def paint_closed_cells(build_grid_func):
     """Decorator que pinta as paredes das células totalmente fechadas."""
     def wrapper(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
@@ -87,7 +115,6 @@ def paint_closed_cells(build_grid_func):
                     paint_cell_border(grid, row_index, col_index, colored_wall)
 
         return grid
-
     return wrapper
 
 
@@ -120,6 +147,7 @@ def build_bottom_border(last_row: list[int], wall_block: str = WALL) -> list[str
         south_wall = wall_block if has_wall(cell, SOUTH) else EMPTY
         line_parts.extend([wall_block, south_wall])
     line_parts.append(wall_block)
+
     return line_parts
 
 
@@ -133,6 +161,7 @@ def clean_isolated_corners(grid: list[list[str]]) -> None:
             has_down = r < rows - 1 and grid[r + 1][c] != EMPTY
             has_left = c > 0 and grid[r][c - 1] != EMPTY
             has_right = c < cols - 1 and grid[r][c + 1] != EMPTY
+
             if not (has_up or has_down or has_left or has_right):
                 grid[r][c] = EMPTY
 
@@ -152,11 +181,13 @@ def build_grid(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
     return grid
 
 
-def display(
+def display_maze(
     maze: list[list[int]],
     entry: tuple[int, int],
     exit: tuple[int, int],
     colors: MazeColors | None = None,
+    path: list[str] | None = None,
+    display_path: bool = False,
 ) -> None:
     """Cria o grid, aplica as cores, marca entrada/saída e imprime no terminal."""
     if not maze or not maze[0]:
@@ -164,6 +195,9 @@ def display(
 
     active_colors = colors or MazeColors()
     grid = build_grid(maze, active_colors)
+
+    if display_path and path:
+        mark_path(grid, entry, path, active_colors.path)
 
     mark_cell(grid, entry, active_colors.entry)
     mark_cell(grid, exit, active_colors.exit)

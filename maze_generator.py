@@ -2,8 +2,8 @@ import random
 import sys
 from collections import deque
 
-import maze_display_utils as display_utils
-from maze_display_utils import MazeColors
+from maze_display import display_maze
+from maze_display import MazeColors
 
 
 class MazeGenerator:
@@ -105,18 +105,21 @@ class MazeGenerator:
         """Return the wall bit opposite to `wall`."""
         return (wall << 2) if wall < 4 else (wall >> 2)
 
-    def remove_wall(self, x: int, y: int, wall: int) -> None:
+    def remove_wall(self, x: int, y: int, wall: int) -> bool:
         if not self.is_valid_position(x, y) or wall not in self.DIRECTIONS:
-            return
+            return False
+        if not (self.grid[y][x] & wall):
+            return False
         dx, dy = self.DIRECTIONS[wall]
         nx, ny = x + dx, y + dy
         if not self.is_valid_position(nx, ny):
-            return
+            return False
         if (x, y) in self.pattern_cells or (nx, ny) in self.pattern_cells:
-            return
+            return False
 
         self.grid[y][x] &= ~wall
         self.grid[ny][nx] &= ~self.__opposite_wall(wall)
+        return True
 
     def __add_wall(self, x: int, y: int, wall: int) -> None:
         """Add a wall to (x, y) and the opposite wall to its neighbor."""
@@ -177,7 +180,7 @@ class MazeGenerator:
             output.write(" ".join(path) + "\n")
 
     def display(self, colors: MazeColors | None = None) -> None:
-        display_utils.display(self.grid, self.entry, self.exit, colors)
+        display_maze(self.grid, self.entry, self.exit, colors)
 
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
@@ -224,15 +227,16 @@ class MazeGenerator:
         return (path)
 
     def __destroy_dead_ends(self) -> None:
-        """abrir celulas com 3 paredes fechadas"""
-        walls = [self.NORTH, self.SOUTH, self.WEST, self.EAST]
+        """Open dead-ends (3-wall cells)."""
+        walls = list(self.DIRECTIONS)
         for y in range(self.height):
             for x in range(self.width):
-                cell = self.grid[y][x]
-                if cell not in {0b0111, 0b1011, 0b1101, 0b1110}:
+                if self.grid[y][x].bit_count() != 3:
                     continue
-                else:
-                    self.remove_wall(x, y, self.rng.choice(walls))
+                self.rng.shuffle(walls)
+                for wall in walls:
+                    if self.remove_wall(x, y, wall):
+                        break
 
     def __break_wall_sequence(
         self,
