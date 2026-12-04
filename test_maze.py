@@ -2,7 +2,7 @@
 import sys
 
 from maze_config import MazeConfig
-from maze_display import MazeColors
+from maze_display import MazeColors, display_maze
 from maze_generator import MazeGenerator
 from parser_utils import ConfigError
 
@@ -26,8 +26,15 @@ if __name__ == "__main__":
             maze_config.entry,
             maze_config.exit,
             path,
-        )   
-        maze.display(MazeColors())
+        )
+        # menu should interact with the display function
+        display_maze(
+            maze.grid,
+            maze.entry,
+            maze.exit,
+            MazeColors(),
+            path=path,
+        )
     except ConfigError as err:
         print(f"ConfigError: {err}", file=sys.stderr)
         sys.exit(1)

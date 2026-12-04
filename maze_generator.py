@@ -2,8 +2,77 @@ import random
 import sys
 from collections import deque
 
-from maze_display import display_maze
-from maze_display import MazeColors
+
+def _validate_strict_int(value: object) -> int:
+    """Validate that a value is a strict integer (rejecting booleans)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(
+            f"expected strict int, got {type(value).__name__}"
+        )
+    return value
+
+
+def _validate_positive_int(value: object) -> int:
+    """Validate that a value is a strictly positive integer (> 0)."""
+    validated = _validate_strict_int(value)
+    if validated <= 0:
+        raise ValueError(
+            f"must be strictly positive (> 0), got {validated}"
+        )
+    return validated
+
+
+def _validate_optional_strict_int(value: object) -> int | None:
+    """Validate that a value is either None or a strict integer."""
+    if value is None:
+        return None
+    return _validate_strict_int(value)
+
+
+def _validate_min_cells(
+    width: int, height: int, min_cells: int = 2
+) -> None:
+    """Validate that the grid contains at least `min_cells` cells."""
+    total_cells = width * height
+    if total_cells < min_cells:
+        raise ValueError(
+            f"maze must have at least {min_cells} cells, "
+            f"got {width}x{height} ({total_cells} cell)"
+        )
+
+
+def _validate_coordinate(
+    value: object,
+    width: int,
+    height: int,
+    blocked: set[tuple[int, int]],
+) -> tuple[int, int]:
+    """Validate (x, y) inside maze bounds and outside blocked cells."""
+    if not isinstance(value, tuple) or len(value) != 2:
+        raise TypeError(
+            f"expected a 2-tuple of strict ints, got {type(value).__name__}"
+        )
+    x = _validate_strict_int(value[0])
+    y = _validate_strict_int(value[1])
+    if not (0 <= x < width and 0 <= y < height):
+        raise ValueError(
+            f"coordinates ({x}, {y}) out of maze bounds ({width}x{height})"
+        )
+    if (x, y) in blocked:
+        raise ValueError(
+            f"coordinates ({x}, {y}) cannot overlap the '42' pattern"
+        )
+    return (x, y)
+
+
+def _validate_distinct_coords(
+    entry: tuple[int, int], exit_pos: tuple[int, int]
+) -> None:
+    """Validate that entry and exit coordinates are distinct."""
+    if entry == exit_pos:
+        raise ValueError(
+            f"entry and exit coordinates must be distinct, got {entry}"
+        )
 
 
 class MazeGenerator:
@@ -20,28 +89,116 @@ class MazeGenerator:
         SOUTH: (0, 1),
         WEST: (-1, 0),
     }
+    LETTER_TO_WALL = {
+        "N": NORTH,
+        "E": EAST,
+        "S": SOUTH,
+        "W": WEST,
+    }
 
-    def __init__(self, 
-                width: int,
-                height: int,
-                entry: tuple[int, int],
-                exit: tuple[int, int],
-                seed: int | None = None) -> None:
-        """Initialize the maze with width, height, and all walls closed."""
-        self.width = width
-        self.height = height
-        self.entry = entry
-        self.exit = exit
-        self.rng = random.Random(seed)
-        
-
-        self.grid: list[list[int]] = []
-        for _ in range(self.height):
-            line = [self.ALL_WALLS] * self.width
-            self.grid.append(line)
-
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        entry: tuple[int, int],
+        exit: tuple[int, int],
+        seed: int | None = None,
+    ) -> None:
+        """Initialize the maze with validated geometry, endpoints, and seed."""
+        self._width = self._get_width(width)
+        self._height = self._get_height(height)
+        self._validate_dimensions(self._width, self._height)
         self.pattern_cells = self.create_42_pattern()
+        self._entry = self._get_entry(entry)
+        self._exit = self._get_exit(exit)
+        self._validate_entry_exit(self._entry, self._exit)
+        self._seed = self._get_seed(seed)
+        self.rng = random.Random(self._seed)
+
+        self.grid: list[list[int]] = [
+            [self.ALL_WALLS] * self._width for _ in range(self._height)
+        ]
         self.solution: list[str] = []
+
+    @property
+    def width(self) -> int:
+        """Return the maze width."""
+        return self._width
+
+    @property
+    def height(self) -> int:
+        """Return the maze height."""
+        return self._height
+
+    @property
+    def entry(self) -> tuple[int, int]:
+        """Return the entry coordinates."""
+        return self._entry
+
+    @property
+    def exit(self) -> tuple[int, int]:
+        """Return the exit coordinates."""
+        return self._exit
+
+    @property
+    def seed(self) -> int | None:
+        """Return the random seed used by the generator."""
+        return self._seed
+
+    def _get_width(self, width: int) -> int:
+        """Validate and return the maze width."""
+        try:
+            return _validate_positive_int(width)
+        except (TypeError, ValueError) as err:
+            raise type(err)(f"Invalid WIDTH: {err}") from err
+
+    def _get_height(self, height: int) -> int:
+        """Validate and return the maze height."""
+        try:
+            return _validate_positive_int(height)
+        except (TypeError, ValueError) as err:
+            raise type(err)(f"Invalid HEIGHT: {err}") from err
+
+    def _get_entry(self, entry: tuple[int, int]) -> tuple[int, int]:
+        """Validate and return the entry coordinates."""
+        try:
+            return _validate_coordinate(
+                entry, self._width, self._height, self.pattern_cells
+            )
+        except (TypeError, ValueError) as err:
+            raise type(err)(f"Invalid ENTRY: {err}") from err
+
+    def _get_exit(self, exit_pos: tuple[int, int]) -> tuple[int, int]:
+        """Validate and return the exit coordinates."""
+        try:
+            return _validate_coordinate(
+                exit_pos, self._width, self._height, self.pattern_cells
+            )
+        except (TypeError, ValueError) as err:
+            raise type(err)(f"Invalid EXIT: {err}") from err
+
+    def _get_seed(self, seed: int | None) -> int | None:
+        """Validate and return the maze seed."""
+        try:
+            return _validate_optional_strict_int(seed)
+        except TypeError as err:
+            raise TypeError(f"Invalid SEED: {err}") from err
+
+    def _validate_dimensions(self, width: int, height: int) -> None:
+        """Validate combined maze dimensions for entry/exit viability."""
+        try:
+            _validate_min_cells(width, height, min_cells=2)
+        except ValueError as err:
+            raise ValueError(f"Invalid DIMENSIONS: {err}") from err
+
+    def _validate_entry_exit(
+        self, entry: tuple[int, int], exit_pos: tuple[int, int]
+    ) -> None:
+        """Validate that entry and exit are distinct positions."""
+        try:
+            _validate_distinct_coords(entry, exit_pos)
+        except ValueError as err:
+            raise ValueError(f"Invalid ENTRY/EXIT: {err}") from err
 
     def create_42_pattern(self) -> set[tuple[int, int]]:
         """Return the centered coordinates of the closed 42 cells."""
@@ -88,18 +245,6 @@ class MazeGenerator:
         if (result):
             return (True)
         return (False)
-
-    def is_border_wall(self, x: int, y: int, wall: int) -> bool:
-        """Check if the given wall lies on the outer border of the maze."""
-        if wall == self.NORTH and y == 0:
-            return True
-        if wall == self.SOUTH and y == self.height - 1:
-            return True
-        if wall == self.WEST and x == 0:
-            return True
-        if wall == self.EAST and x == self.width - 1:
-            return True
-        return False
 
     @staticmethod
     def __opposite_wall(wall: int) -> int:
@@ -182,9 +327,6 @@ class MazeGenerator:
             output.write(f"{exit[0]},{exit[1]}\n")
             output.write(" ".join(path) + "\n")
 
-    def display(self, colors: MazeColors | None = None) -> None:
-        display_maze(self.grid, self.entry, self.exit, colors)
-
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
         if entry == self.entry and exit == self.exit and self.solution:
@@ -234,12 +376,14 @@ class MazeGenerator:
         return (path)
 
     def __destroy_dead_ends(self) -> None:
-        """Open dead-ends (3-wall cells)."""
+        """Open dead-ends (cells with 3 closed walls)."""
         walls = list(self.DIRECTIONS)
+
         for y in range(self.height):
             for x in range(self.width):
                 if self.grid[y][x].bit_count() != 3:
                     continue
+
                 self.rng.shuffle(walls)
                 for wall in walls:
                     if self.remove_wall(x, y, wall):
@@ -251,7 +395,7 @@ class MazeGenerator:
         wall: int,
         max_run: int,
     ) -> None:
-        """quebrar paredes com posição igual em um vetor em uma sequencia > 3"""
+        """Break sequences of `max_run` consecutive cells sharing `wall`."""
         streak: list[tuple[int, int]] = []
 
         for x, y in cells:
@@ -264,11 +408,14 @@ class MazeGenerator:
                 continue
 
             chosen = self.rng.choice(streak)
-            self.remove_wall(chosen[0], chosen[1], wall)
-            streak = streak[streak.index(chosen) + 1:]
+            chosen_x, chosen_y = chosen
+            self.remove_wall(chosen_x, chosen_y, wall)
+
+            chosen_index = streak.index(chosen)
+            streak = streak[chosen_index + 1:]
 
     def __break_long_walls(self, max_run: int = 3) -> None:
-        """chama '__break_wall_sequence()' para eixo x e y"""
+        """Break long horizontal and vertical walls across the maze."""
         for y in range(self.height - 1):
             row = [(x, y) for x in range(self.width)]
             self.__break_wall_sequence(row, self.SOUTH, max_run)
@@ -276,26 +423,6 @@ class MazeGenerator:
         for x in range(self.width - 1):
             col = [(x, y) for y in range(self.height)]
             self.__break_wall_sequence(col, self.EAST, max_run)
-
-    def __is_open_3x3(self, center_x: int, center_y: int) -> bool:
-        """para uma coordenada verifica se esta em um grid com 3 celulas vazias"""
-        start_x = center_x - 1
-        start_y = center_y - 1
-        for y in range(start_y, start_y + 3):
-            for x in range(start_x, start_x + 3):
-                if x < start_x + 2 and (self.grid[y][x] & self.EAST):
-                    return False
-                if y < start_y + 2 and (self.grid[y][x] & self.SOUTH):
-                    return False
-        return True
-
-    def __fix_open_3x3(self) -> None:
-        """verifica se uma celula sem paredes esta no centro de 3x3 vazio e adiciona uma parede"""
-        walls = tuple(self.DIRECTIONS)
-        for y in range(1, self.height - 1):
-            for x in range(1, self.width - 1):
-                if self.grid[y][x] == 0 and self.__is_open_3x3(x, y):
-                    self.__add_wall(x, y, self.rng.choice(walls))
 
     def __reachable_cells(
         self, start: tuple[int, int]
@@ -319,23 +446,36 @@ class MazeGenerator:
 
     def __path_edges(self, path: list[str]) -> list[tuple[int, int, int]]:
         """Convert a direction path from entry into (x, y, wall) edges."""
-        wall_by_letter: dict[str, int] = {
-            "N": self.NORTH,
-            "E": self.EAST,
-            "S": self.SOUTH,
-            "W": self.WEST,
-        }
         edges: list[tuple[int, int, int]] = []
         x, y = self.entry
 
         for step in path:
-            wall = wall_by_letter[step]
+            wall = self.LETTER_TO_WALL[step]
             edges.append((x, y, wall))
             dx, dy = self.DIRECTIONS[wall]
             x += dx
             y += dy
 
         return edges
+
+    def __open_frontier_wall(
+        self, island: set[tuple[int, int]]
+    ) -> bool:
+        """Open one valid closed wall separating the island from outside."""
+        frontier: list[tuple[int, int, int]] = []
+
+        for x, y in sorted(island):
+            cell = self.grid[y][x]
+            for wall, (dx, dy) in self.DIRECTIONS.items():
+                neighbor = (x + dx, y + dy)
+                if (cell & wall) and neighbor not in island:
+                    frontier.append((x, y, wall))
+
+        self.rng.shuffle(frontier)
+        for x, y, wall in frontier:
+            if self.remove_wall(x, y, wall):
+                return True
+        return False
 
     def __ensure_two_routes(self) -> None:
         """Ensure at least two independent routes from entry to exit."""
@@ -344,35 +484,49 @@ class MazeGenerator:
             if not first_path:
                 return
 
+            # Temporarily block path 1 to test if another route exists.
             grid_backup = [row.copy() for row in self.grid]
-
             for x, y, wall in self.__path_edges(first_path):
                 self.__add_wall(x, y, wall)
 
             second_path = self.solve(self.entry, self.exit)
-            island = (
-                set() if second_path
-                else self.__reachable_cells(self.entry)
-            )
-
-            self.grid = grid_backup
             if second_path:
+                self.grid = grid_backup
                 self.solution = first_path
                 return
+
+            # Restore grid and open one wall on the trapped island's frontier.
+            island = self.__reachable_cells(self.entry)
+            self.grid = grid_backup
             self.solution = []
 
-            frontier: list[tuple[int, int, int]] = []
-            for x, y in sorted(island):
-                cell = self.grid[y][x]
-                for wall, (dx, dy) in self.DIRECTIONS.items():
-                    if (cell & wall) and (x + dx, y + dy) not in island:
-                        frontier.append((x, y, wall))
-
-            self.rng.shuffle(frontier)
-            if not any(self.remove_wall(x, y, w) for x, y, w in frontier):
+            if not self.__open_frontier_wall(island):
                 return
 
+    def __is_open_3x3(self, center_x: int, center_y: int) -> bool:
+        """Return True if the 3x3 block around the center has no walls."""
+        start_x, end_x = center_x - 1, center_x + 1
+        start_y, end_y = center_y - 1, center_y + 1
+
+        for y in range(start_y, end_y + 1):
+            for x in range(start_x, end_x + 1):
+                if x < end_x and (self.grid[y][x] & self.EAST):
+                    return False
+                if y < end_y and (self.grid[y][x] & self.SOUTH):
+                    return False
+        return True
+
+    def __fix_open_3x3(self) -> None:
+        """Close one random wall in the center of any open 3x3 area."""
+        walls = tuple(self.DIRECTIONS)
+
+        for y in range(1, self.height - 1):
+            for x in range(1, self.width - 1):
+                if self.grid[y][x] == 0 and self.__is_open_3x3(x, y):
+                    self.__add_wall(x, y, self.rng.choice(walls))
+
     def generate_imperfect(self) -> None:
+        """Generate an imperfect Pac-Man-like maze."""
         self.generate_perfect()
         self.__destroy_dead_ends()
         self.__break_long_walls()
