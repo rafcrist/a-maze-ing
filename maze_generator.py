@@ -106,6 +106,7 @@ class MazeGenerator:
         return (wall << 2) if wall < 4 else (wall >> 2)
 
     def remove_wall(self, x: int, y: int, wall: int) -> None:
+        """Remove a shared wall while preserving borders and the 42 pattern."""
         if not self.is_valid_position(x, y) or wall not in self.DIRECTIONS:
             return
         dx, dy = self.DIRECTIONS[wall]
@@ -126,6 +127,7 @@ class MazeGenerator:
         self.grid[ny][nx] |= self.__opposite_wall(wall)
 
     def generate_perfect(self) -> None:
+        """Generate a perfect maze using randomized depth-first search."""
         if (not self.pattern_cells):
             print("Error: maze too small for the 42 pattern.",
                   file=sys.stderr)
@@ -178,6 +180,7 @@ class MazeGenerator:
 
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
+        """Find a shortest path using breadth-first search and return NESW steps."""
         queue = deque([entry])
         visited = {entry}
         parents: dict[tuple[int, int], tuple[int, int]] = {}
@@ -221,6 +224,7 @@ class MazeGenerator:
         return (path)
 
     def generate(self) -> None:
+        """Reset the grid and generate a maze in the configured mode."""
         if (self.perfect is True):
             self.reset_grid()
             self.generate_perfect()
@@ -292,6 +296,7 @@ class MazeGenerator:
                     self.__add_wall(x, y, self.rng.choice(walls))
 
     def generate_imperfect(self) -> None:
+        """Generate a maze with loops and correct fully open 3x3 areas."""
         self.generate_perfect()
         self.__destroy_dead_ends()
         self.__break_long_walls()
