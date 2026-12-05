@@ -204,3 +204,10 @@ def display_maze(
 
     for row in grid:
         print("".join(row))
+
+class Menu:
+    def __init__(self)
+        self.colors 
+
+    def show()
+        
