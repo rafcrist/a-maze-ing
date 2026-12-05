@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Literal
 
 NORTH: int = 1      # 0001
@@ -7,16 +7,15 @@ SOUTH: int = 4      # 0100
 WEST: int = 8       # 1000
 ALL_WALLS: int = NORTH | EAST | SOUTH | WEST  # 1111 (15)
 
-ColorName = Literal["red", "green", "blue", "purple", "yellow", "orange"]
+ColorName = Literal["red", "green", "blue", "purple", "white"]
 RESET: str = "\033[0m"
 
 COLORS: dict[ColorName, str] = {
     "red": "\033[91m",
     "green": "\033[92m",
     "blue": "\033[94m",
-    "yellow": "\033[93m",
     "purple": "\033[95m",
-    "orange": "\033[38;5;208m",
+    "white": "\033[97m",
 }
 
 WALL: str = "██"
@@ -31,14 +30,76 @@ PATH_STEPS: dict[str, tuple[int, int]] = {
 }
 
 
-@dataclass
 class MazeColors:
     """Agrupa todas as cores usadas na exibição do labirinto."""
-    wall: ColorName | None = None
-    closed: ColorName | None = "purple"
-    entry: ColorName | None = "green"
-    exit: ColorName | None = "red"
-    path: ColorName | None = "blue"
+
+    def __init__(self) -> None:
+        self.wall: ColorName | None = "white"
+        self.closed: ColorName | None = "purple"
+        self.entry: ColorName = "green"
+        self.exit: ColorName = "red"
+        self.path: ColorName | None = "blue"
+
+    def rotate(self) -> None:
+        # 1 -> 2
+        if (
+            self.wall == "white"
+            and self.closed == "purple"
+            and self.path == "blue"
+        ):
+            self.wall = "white"
+            self.closed = "blue"
+            self.path = "purple"
+
+        # 2 -> 3
+        elif (
+            self.wall == "white"
+            and self.closed == "blue"
+            and self.path == "purple"
+        ):
+            self.wall = "purple"
+            self.closed = "white"
+            self.path = "blue"
+
+        # 3 -> 4
+        elif (
+            self.wall == "purple"
+            and self.closed == "white"
+            and self.path == "blue"
+        ):
+            self.wall = "purple"
+            self.closed = "blue"
+            self.path = "white"
+
+        # 4 -> 5
+        elif (
+            self.wall == "purple"
+            and self.closed == "blue"
+            and self.path == "white"
+        ):
+            self.wall = "blue"
+            self.closed = "white"
+            self.path = "purple"
+
+        # 5 -> 6
+        elif (
+            self.wall == "blue"
+            and self.closed == "white"
+            and self.path == "purple"
+        ):
+            self.wall = "blue"
+            self.closed = "purple"
+            self.path = "white"
+
+        # 6 -> 1
+        elif (
+            self.wall == "blue"
+            and self.closed == "purple"
+            and self.path == "white"
+        ):
+            self.wall = "white"
+            self.closed = "purple"
+            self.path = "blue"
 
 
 def colorize(text: str, color: ColorName | None) -> str:
@@ -53,7 +114,9 @@ def has_wall(cell: int, direction: int) -> bool:
     return (cell & direction) != 0
 
 
-def paint_cell_border(grid: list[list[str]], row: int, col: int, colored_wall: str) -> None:
+def paint_cell_border(
+    grid: list[list[str]], row: int, col: int, colored_wall: str
+) -> None:
     """Pinta as paredes e os cantos ao redor de uma célula fechada."""
     top = row * 2
     middle = row * 2 + 1
@@ -75,7 +138,11 @@ def paint_cell_border(grid: list[list[str]], row: int, col: int, colored_wall: s
     grid[bottom][right] = colored_wall
 
 
-def mark_cell(grid: list[list[str]], position: tuple[int, int], color: ColorName | None) -> None:
+def mark_cell(
+    grid: list[list[str]],
+    position: tuple[int, int],
+    color: ColorName | None,
+) -> None:
     """Coloca um ponto colorido no centro de uma célula específica."""
     col, row = position
     center_row = row * 2 + 1
@@ -140,7 +207,9 @@ def build_middle_section(row: list[int], wall_block: str = WALL) -> list[str]:
     return line_parts
 
 
-def build_bottom_border(last_row: list[int], wall_block: str = WALL) -> list[str]:
+def build_bottom_border(
+    last_row: list[int], wall_block: str = WALL
+) -> list[str]:
     """Constrói a borda inferior (paredes ao SUL) da última fileira."""
     line_parts = []
     for cell in last_row:
@@ -181,33 +250,130 @@ def build_grid(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
     return grid
 
 
-def display_maze(
+RegenerateCallback = Callable[[], tuple[list[list[int]], list[str]]]
+
+
+def clear_screen() -> None:
+    """Limpa o terminal e posiciona o cursor no topo."""
+    print("\033[2J\033[H", end="", flush=True)
+
+
+def render_maze(
     maze: list[list[int]],
     entry: tuple[int, int],
     exit: tuple[int, int],
-    colors: MazeColors | None = None,
+    colors: MazeColors,
     path: list[str] | None = None,
-    display_path: bool = False,
+    show_path: bool = False,
 ) -> None:
-    """Cria o grid, aplica as cores, marca entrada/saída e imprime no terminal."""
-    if not maze or not maze[0]:
-        return
+    """Monta o grid colorido, marca caminho/entrada/saída e imprime."""
+    grid = build_grid(maze, colors)
+    if show_path and path:
+        mark_path(grid, entry, path, colors.path)
 
-    active_colors = colors or MazeColors()
-    grid = build_grid(maze, active_colors)
-
-    if display_path and path:
-        mark_path(grid, entry, path, active_colors.path)
-
-    mark_cell(grid, entry, active_colors.entry)
-    mark_cell(grid, exit, active_colors.exit)
+    mark_cell(grid, entry, colors.entry)
+    mark_cell(grid, exit, colors.exit)
 
     for row in grid:
         print("".join(row))
 
-class Menu:
-    def __init__(self)
-        self.colors 
 
-    def show()
-        
+def print_menu() -> None:
+    """Exibe as opções interativas do menu no terminal."""
+    print("=== A-Maze-ing ===")
+    print("1. Re-generate a new Maze")
+    print("2. Show / Hide the shortest path")
+    print("3. Rotate the wall colours")
+    print("4. Quit")
+
+
+def read_menu_choice() -> int | None:
+    """Lê e valida uma opção entre 1 e 4."""
+    while True:
+        try:
+            option = input("Choice? (1-4): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+
+        try:
+            option_int = int(option)
+            if option_int < 1 or option_int > 4:
+                raise ValueError("The value must be in the range 1-4")
+            return option_int
+        except ValueError as err:
+            print(f"Invalid option: {err}. Try again.")
+
+
+def parse_options(
+    value: int,
+    maze: list[list[int]],
+    path: list[str] | None,
+    show_path: bool,
+    colors: MazeColors,
+    seed: int | None = None,
+    regenerate: RegenerateCallback | None = None,
+) -> tuple[list[list[int]], list[str] | None, bool, bool]:
+    """Processa a opção escolhida no menu e retorna o novo estado."""
+    if value == 1:
+        if seed is None and regenerate is not None:
+            maze, path = regenerate()
+        return maze, path, show_path, False
+
+    if value == 2:
+        return maze, path, not show_path, False
+
+    if value == 3:
+        colors.rotate()
+        return maze, path, show_path, False
+
+    return maze, path, show_path, True
+
+
+def display_maze(
+    maze: list[list[int]],
+    entry: tuple[int, int],
+    exit: tuple[int, int],
+    path: list[str] | None = None,
+    display_path: bool = False,
+    seed: int | None = None,
+    regenerate: RegenerateCallback | None = None,
+) -> None:
+    """Exibe o labirinto no terminal e executa o menu interativo."""
+    if not maze or not maze[0]:
+        return
+
+    current_maze = maze
+    current_path = path
+    show_path = display_path
+    active_colors = MazeColors()
+
+    while True:
+        render_maze(
+            current_maze,
+            entry,
+            exit,
+            active_colors,
+            path=current_path,
+            show_path=show_path,
+        )
+        print_menu()
+
+        choice = read_menu_choice()
+        if choice is None:
+            break
+
+        if choice != 4:
+            clear_screen()
+
+        current_maze, current_path, show_path, should_quit = parse_options(
+            choice,
+            current_maze,
+            current_path,
+            show_path,
+            active_colors,
+            seed=seed,
+            regenerate=regenerate,
+        )
+        if should_quit:
+            break
