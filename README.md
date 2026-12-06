@@ -92,10 +92,10 @@ The interactive terminal display renders walls, the `42` pattern, the entry (gre
 
 - **Perfect maze generation (Iterative Randomized DFS / Recursive Backtracking)**: starts from a fully closed grid with `pattern_cells` pre-marked as visited, and carves passages to unvisited neighbours using an explicit stack. This builds a spanning tree over all navigable cells, guaranteeing full connectivity, no cycles, and a unique simple path between any two navigable cells. We chose iterative DFS because it is straightforward to implement and explain, naturally produces winding corridors, and avoids Python's recursion limit on large grids.
 - **Non-perfect maze generation (Pac-Man-like post-processing)**: starts from a perfect maze and only opens shared walls when they do not create a fully open 3x3 area. Connectivity is therefore preserved throughout.
-  1. Dead-end removal (`__destroy_dead_ends`): opens a safe wall for each cell with three closed walls.
+  1. Dead-end removal (`__destroy_dead_ends`): opens safe walls at cells with three closed walls until at most two dead ends remain.
   2. Long-wall breaking (`__break_long_walls`): breaks runs of closed walls to improve navigability, also using safe openings.
   3. Cycle guarantee (`__ensure_cycles`): counts independent cycles using `E - V + 1` (open passages minus navigable cells plus one), then opens additional safe walls if needed to reach two cycles. It does not confuse two alternative paths with two independent cycles.
-  4. Final dead-end removal and bounded retries: up to 16 seeded attempts prefer zero dead ends; a valid board with at most two is accepted as a fallback. If no valid board can be generated, a clear error is returned instead of exporting an invalid maze.
+  4. Final validation: accept the first board with at most two dead ends, as required by the subject. Up to 16 seeded attempts are allowed; if no valid board can be generated, a clear error is returned instead of exporting an invalid maze.
 - **Shortest path solver (Breadth-First Search)**: uses `collections.deque` as a FIFO queue over unweighted open passages with a parent map to reconstruct a guaranteed shortest sequence of `N`, `E`, `S`, `W` moves. BFS is optimal for unweighted grids and runs in linear time `O(width * height)`.
 
 ## Reusable generator (`mazegen`)

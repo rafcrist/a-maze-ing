@@ -276,7 +276,7 @@ class MazeGenerator:
         # Wider digits leave two-cell passages inside their strokes.
         # On smaller grids, gaps in the compact strokes avoid pockets.
         if self.width >= 11 and self.height >= 9:
-            mask = (
+            mask: tuple[str, ...] = (
                 "#..#.####",
                 "#..#....#",
                 "#..#....#",
@@ -518,21 +518,24 @@ class MazeGenerator:
         self.solve(self.entry, self.exit)
 
     def __destroy_dead_ends(self) -> None:
-        """Open dead-ends (cells with 3 closed walls).
-
-        Only safe openings are allowed; a retry can resolve pockets
-        that cannot be opened without creating a 3x3 area.
-        """
+        """Reduce dead ends to at most two using safe wall openings."""
         walls = list(self.DIRECTIONS)
+        dead_ends = self.__dead_end_count()
 
         for y in range(self.height):
             for x in range(self.width):
+                if dead_ends <= 2:
+                    return
                 if self.grid[y][x].bit_count() != 3:
                     continue
 
                 self.rng.shuffle(walls)
                 for wall in walls:
                     if self.__open_safe_wall(x, y, wall):
+                        dead_ends -= 1
+                        dx, dy = self.DIRECTIONS[wall]
+                        if self.grid[y + dy][x + dx].bit_count() == 2:
+                            dead_ends -= 1
                         break
 
     def __break_wall_sequence(
@@ -652,27 +655,17 @@ class MazeGenerator:
 
         Start with a spanning tree and only add safe passages, so neither
         connectivity nor the absence of open 3x3 areas can be lost.
-        Retry deterministically to prefer boards without any dead ends.
-        At most two dead ends are allowed if no better attempt succeeds.
+        Accept the first board with at most two dead ends.
         """
-        best: list[list[int]] = []
-        best_dead_ends = 3
         for _ in range(16):
             self.generate_perfect()
             self.__destroy_dead_ends()
             self.__break_long_walls()
             if not self.__ensure_cycles():
                 continue
-            self.__destroy_dead_ends()
-            dead_ends = self.__dead_end_count()
-            if dead_ends == 0:
+            if self.__dead_end_count() > 2:
+                self.__destroy_dead_ends()
+            if self.__dead_end_count() <= 2:
                 return
-            if dead_ends < best_dead_ends:
-                best = [row.copy() for row in self.grid]
-                best_dead_ends = dead_ends
-        if best:
-            self.grid = best
-            self.solution = []
-            return
         self.reset_grid()
         raise ValueError("Cannot generate a valid PERFECT=False maze")
