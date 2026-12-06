@@ -46,7 +46,7 @@ The configuration file is plain text with one `KEY=VALUE` pair per line. Blank l
 | `PERFECT` | Yes | Boolean generation mode (`True` or `False`) | `False` |
 | `SEED` | No | Optional integer seed for reproducible generation | `100` |
 
-Coordinates are zero-based with `x` increasing to the right and `y` increasing downwards. Both `ENTRY` and `EXIT` must lie inside the grid, must be distinct, and cannot overlap the closed cells of the `42` pattern. Invalid files, syntax errors, missing/duplicate/unknown keys, invalid types, out-of-range coordinates or unwritable output paths are reported cleanly to `stderr` without tracebacks.
+Coordinates are zero-based with `x` increasing to the right and `y` increasing downwards. Both `ENTRY` and `EXIT` must lie inside the grid, must be distinct, and cannot overlap the closed cells of the `42` pattern. Invalid files, syntax errors, missing/duplicate/unknown keys, invalid types, out-of-range coordinates or unwritable output paths are reported cleanly to `stderr` without tracebacks. `PERFECT=False` rejects grids whose maximum cycle rank `(WIDTH - 1) * (HEIGHT - 1)` is below two.
 
 Default `config.txt`:
 
@@ -84,18 +84,18 @@ The interactive terminal display renders walls, the `42` pattern, the entry (gre
 ### Data structure
 
 - **Grid (`maze.grid`)**: a `list[list[int]]` of `height` independent rows of `width` integers, each storing a 4-bit wall bitmask. Wall operations (`remove_wall`, `__add_wall`) always update the shared wall symmetrically on both neighbouring cells, keep outer borders closed, protect the `42` pattern cells and invalidate the cached solution.
-- **`42` pattern (`maze.pattern_cells`)**: a `set[tuple[int, int]]` of the 20 centered coordinates forming the digits `4` and `2` when `width >= 9` and `height >= 7`. When the grid is smaller, `pattern_cells` is empty and an error message is printed to `stderr`.
+- **`42` pattern (`maze.pattern_cells`)**: a `set[tuple[int, int]]` of centered coordinates forming the digits `4` and `2` when `width >= 9` and `height >= 7`. A wider mask is used from 11x9, and a compact mask from 9x7; both avoid geometric dead ends. When the grid is smaller, `pattern_cells` is empty and an error message is printed to `stderr`.
 - **RNG (`maze.rng`)**: a dedicated `random.Random(seed)` instance per generator, ensuring reproducibility for identical parameters and safe sequential regeneration without affecting Python's global RNG state.
 - **Solution cache (`maze.solution`)**: stores the latest shortest path for `(entry, exit)` and is cleared whenever the grid is reset or modified; `solve()` always returns a fresh copy so external mutations cannot corrupt the cache.
 
 ### Algorithms and technical choices
 
 - **Perfect maze generation (Iterative Randomized DFS / Recursive Backtracking)**: starts from a fully closed grid with `pattern_cells` pre-marked as visited, and carves passages to unvisited neighbours using an explicit stack. This builds a spanning tree over all navigable cells, guaranteeing full connectivity, no cycles, and a unique simple path between any two navigable cells. We chose iterative DFS because it is straightforward to implement and explain, naturally produces winding corridors, and avoids Python's recursion limit on large grids.
-- **Non-perfect maze generation (Pac-Man-like post-processing)**: starts from a perfect maze and applies four structured passes:
-  1. Dead-end removal (`__destroy_dead_ends`): opens one valid closed wall on every cell with three closed walls (except unavoidable pockets adjacent only to outer borders or the `42` pattern).
-  2. Long-wall breaking (`__break_long_walls`): breaks consecutive runs of closed walls horizontally and vertically to improve navigability.
-  3. Open 3x3 prevention (`__fix_open_3x3`): scans every 3x3 subgrid and closes one central wall whenever a 3x3 area has no internal walls.
-  4. Independent routes guarantee (`__ensure_two_routes`): verifies that at least two edge-disjoint routes exist between `entry` and `exit`. If blocking the shortest path disconnects them, it locates a single-edge bridge on the shortest path and opens a valid wall across that cut's frontier while ensuring no open 3x3 area is created. If the geometry itself makes two independent routes mathematically impossible (for example, a 1-row grid or an endpoint placed inside a 1-cell pocket of the `42` pattern), it stops cleanly without looping and prints a warning to `stderr`.
+- **Non-perfect maze generation (Pac-Man-like post-processing)**: starts from a perfect maze and only opens shared walls when they do not create a fully open 3x3 area. Connectivity is therefore preserved throughout.
+  1. Dead-end removal (`__destroy_dead_ends`): opens a safe wall for each cell with three closed walls.
+  2. Long-wall breaking (`__break_long_walls`): breaks runs of closed walls to improve navigability, also using safe openings.
+  3. Cycle guarantee (`__ensure_cycles`): counts independent cycles using `E - V + 1` (open passages minus navigable cells plus one), then opens additional safe walls if needed to reach two cycles. It does not confuse two alternative paths with two independent cycles.
+  4. Final dead-end removal and bounded retries: up to 16 seeded attempts prefer zero dead ends; a valid board with at most two is accepted as a fallback. If no valid board can be generated, a clear error is returned instead of exporting an invalid maze.
 - **Shortest path solver (Breadth-First Search)**: uses `collections.deque` as a FIFO queue over unweighted open passages with a parent map to reconstruct a guaranteed shortest sequence of `N`, `E`, `S`, `W` moves. BFS is optimal for unweighted grids and runs in linear time `O(width * height)`.
 
 ## Reusable generator (`mazegen`)
@@ -203,6 +203,7 @@ Git, GitHub, Trello, Python 3, `venv`, `pip`, `setuptools`/`build`, `flake8`, `m
 
 - ChatGPT was used during development to help plan tasks, explain DFS/BFS and bitwise operations, draft hexadecimal encoding, output writing and the `42` pattern, review public API design and regeneration, suggest tests, and draft initial documentation, `Makefile` and license files.
 - An AI coding assistant (Antigravity) was also used during final branch integration to merge the two feature branches, audit compliance against project requirements, fix edge cases in non-perfect maze generation (`__ensure_two_routes`, `__break_wall_sequence`, 3x3 ordering), output formatting and menu regeneration with `SEED`, assemble `a_maze_ing.py`, verify typing/linting, rebuild and test the `mazegen` wheel package, and update this README.
+- ChatGPT was also used for the final subject 2.3 review, cycle-rank validation, safe wall openings, pattern geometry, colour rotation, and regression testing.
 - Both developers remain responsible for understanding, reviewing and defending all code and documentation in the repository.
 
 ## License

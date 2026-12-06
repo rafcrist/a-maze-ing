@@ -49,65 +49,22 @@ class MazeColors:
 
     def rotate(self) -> None:
         """Switch to the next of the six wall/42/path colour schemes."""
-        # 1 -> 2
-        if (
-            self.wall == "white"
-            and self.closed == "purple"
-            and self.path == "blue"
-        ):
-            self.wall = "white"
-            self.closed = "blue"
-            self.path = "purple"
-
-        # 2 -> 3
-        elif (
-            self.wall == "white"
-            and self.closed == "blue"
-            and self.path == "purple"
-        ):
-            self.wall = "purple"
-            self.closed = "white"
-            self.path = "blue"
-
-        # 3 -> 4
-        elif (
-            self.wall == "purple"
-            and self.closed == "white"
-            and self.path == "blue"
-        ):
-            self.wall = "purple"
-            self.closed = "blue"
-            self.path = "white"
-
-        # 4 -> 5
-        elif (
-            self.wall == "purple"
-            and self.closed == "blue"
-            and self.path == "white"
-        ):
-            self.wall = "blue"
-            self.closed = "white"
-            self.path = "purple"
-
-        # 5 -> 6
-        elif (
-            self.wall == "blue"
-            and self.closed == "white"
-            and self.path == "purple"
-        ):
-            self.wall = "blue"
-            self.closed = "purple"
-            self.path = "white"
-
-        # 6 -> 1
-        elif (
-            self.wall == "blue"
-            and self.closed == "purple"
-            and self.path == "white"
-        ):
-            self.wall = "white"
-            self.closed = "purple"
-            self.path = "blue"
+        palettes: tuple[tuple[ColorName, ColorName, ColorName], ...] = (
+            ("white", "purple", "blue"),
+            ("purple", "white", "blue"),
+            ("blue", "white", "purple"),
+            ("white", "blue", "purple"),
+            ("purple", "blue", "white"),
+            ("blue", "purple", "white"),
+        )
+        current = (self.wall, self.closed, self.path)
+        for index, palette in enumerate(palettes):
+            if current == palette:
+                self.wall, self.closed, self.path = palettes[
+                    (index + 1) % len(palettes)
+                ]
+                return
+        self.wall, self.closed, self.path = palettes[0]
 
 
 def colorize(text: str, color: ColorName | None) -> str:
