@@ -7,3 +7,4 @@ dist/
 venv/
 .mypy_cache/
 .pytest_cache/
+maze.txt
