@@ -1,3 +1,10 @@
+"""Reusable maze generator with perfect and non-perfect modes.
+
+The MazeGenerator class stores the maze as a matrix of 4-bit wall masks,
+builds perfect mazes with a randomized depth-first search, turns them into
+non-perfect (Pac-Man-like) mazes on demand and solves them with a
+breadth-first search.
+"""
 import random
 import sys
 from collections import deque
@@ -27,6 +34,15 @@ def _validate_optional_strict_int(value: object) -> int | None:
     if value is None:
         return None
     return _validate_strict_int(value)
+
+
+def _validate_strict_bool(value: object) -> bool:
+    """Validate that a value is a real boolean (True or False)."""
+    if not isinstance(value, bool):
+        raise TypeError(
+            f"expected bool, got {type(value).__name__}"
+        )
+    return value
 
 
 def _validate_min_cells(
@@ -76,7 +92,19 @@ def _validate_distinct_coords(
 
 
 class MazeGenerator:
-    """Creates the base structure for a maze and validates cell access."""
+    """Generate, solve and export a maze stored as wall bitmasks.
+
+    Each cell of `grid` is an integer where bit 0 (1) is the north wall,
+    bit 1 (2) east, bit 2 (4) south and bit 3 (8) west. A set bit means
+    the wall is closed. Shared walls are always kept consistent on both
+    neighbouring cells and the outer border is never opened.
+
+    Example:
+        >>> maze = MazeGenerator(20, 15, (0, 0), (19, 14), seed=100,
+        ...                      perfect=True)
+        >>> maze.generate()
+        >>> path = maze.solve(maze.entry, maze.exit)
+    """
 
     NORTH = 1
     EAST = 2
@@ -105,7 +133,20 @@ class MazeGenerator:
         seed: int | None = None,
         perfect: bool = False,
     ) -> None:
-        """Initialize the maze with validated geometry, endpoints, and seed."""
+        """Initialize the maze with validated geometry, endpoints, and seed.
+
+        Args:
+            width: Number of columns (strictly positive int).
+            height: Number of rows (strictly positive int).
+            entry: (x, y) entry coordinates inside the maze.
+            exit: (x, y) exit coordinates, distinct from the entry.
+            seed: Optional integer seed for reproducible generation.
+            perfect: True for a perfect maze, False for a non-perfect one.
+
+        Raises:
+            TypeError: If a parameter has the wrong type.
+            ValueError: If a parameter has an invalid value.
+        """
         self._width = self._get_width(width)
         self._height = self._get_height(height)
         self._validate_dimensions(self._width, self._height)
@@ -114,19 +155,12 @@ class MazeGenerator:
         self._exit = self._get_exit(exit)
         self._validate_entry_exit(self._entry, self._exit)
         self._seed = self._get_seed(seed)
+        self._perfect = self._get_perfect(perfect)
         self.rng = random.Random(self._seed)
-        self.perfect = perfect
 
         self.solution: list[str] = []
-        self.reset_grid()
-
-    def reset_grid(self) -> None:
-        """Reset all maze cells to closed walls."""
         self.grid: list[list[int]] = []
-        for _ in range(self.height):
-            line = [self.ALL_WALLS] * self.width
-            self.grid.append(line)
-        self.solution = []
+        self.reset_grid()
 
     @property
     def width(self) -> int:
@@ -152,6 +186,11 @@ class MazeGenerator:
     def seed(self) -> int | None:
         """Return the random seed used by the generator."""
         return self._seed
+
+    @property
+    def perfect(self) -> bool:
+        """Return True if generate() builds perfect mazes."""
+        return self._perfect
 
     def _get_width(self, width: int) -> int:
         """Validate and return the maze width."""
@@ -192,6 +231,13 @@ class MazeGenerator:
         except TypeError as err:
             raise TypeError(f"Invalid SEED: {err}") from err
 
+    def _get_perfect(self, perfect: bool) -> bool:
+        """Validate and return the perfect flag."""
+        try:
+            return _validate_strict_bool(perfect)
+        except TypeError as err:
+            raise TypeError(f"Invalid PERFECT: {err}") from err
+
     def _validate_dimensions(self, width: int, height: int) -> None:
         """Validate combined maze dimensions for entry/exit viability."""
         try:
@@ -208,8 +254,20 @@ class MazeGenerator:
         except ValueError as err:
             raise ValueError(f"Invalid ENTRY/EXIT: {err}") from err
 
+    def reset_grid(self) -> None:
+        """Reset all maze cells to closed walls and drop the solution."""
+        self.grid = []
+        for _ in range(self.height):
+            line = [self.ALL_WALLS] * self.width
+            self.grid.append(line)
+        self.solution = []
+
     def create_42_pattern(self) -> set[tuple[int, int]]:
-        """Return the centered coordinates of the closed 42 cells."""
+        """Return the centered coordinates of the closed 42 cells.
+
+        An empty set is returned when the maze is too small to hold the
+        pattern plus a one-cell margin around it (minimum 9x7).
+        """
         mask = (
             "#.#.###",
             "#.#...#",
@@ -272,15 +330,20 @@ class MazeGenerator:
         return (wall << 2) if wall < 4 else (wall >> 2)
 
     def remove_wall(self, x: int, y: int, wall: int) -> bool:
-        """Remove a shared wall while preserving borders and the 42 pattern."""
+        """Remove a shared wall while preserving borders and the 42 pattern.
+
+        Returns True only if the wall was closed and has been opened on
+        both cells. Invalid requests leave the grid untouched and return
+        False.
+        """
         if not self.is_valid_position(x, y) or wall not in self.DIRECTIONS:
             return False
         if not (self.grid[y][x] & wall):
             return False
+        if self.is_border_wall(x, y, wall):
+            return False
         dx, dy = self.DIRECTIONS[wall]
         nx, ny = x + dx, y + dy
-        if not self.is_valid_position(nx, ny):
-            return False
         if (x, y) in self.pattern_cells or (nx, ny) in self.pattern_cells:
             return False
 
@@ -294,11 +357,17 @@ class MazeGenerator:
         dx, dy = self.DIRECTIONS[wall]
         nx, ny = x + dx, y + dy
         self.grid[y][x] |= wall
-        self.grid[ny][nx] |= self.__opposite_wall(wall)
+        if self.is_valid_position(nx, ny):
+            self.grid[ny][nx] |= self.__opposite_wall(wall)
         self.solution = []
 
     def generate_perfect(self) -> None:
-        """Generate a perfect maze using randomized depth-first search."""
+        """Generate a perfect maze using randomized depth-first search.
+
+        The grid is reset first, so calling this method several times
+        never accumulates passages.
+        """
+        self.reset_grid()
         if (not self.pattern_cells):
             print("Error: maze too small for the 42 pattern.",
                   file=sys.stderr)
@@ -341,19 +410,36 @@ class MazeGenerator:
         exit: tuple[int, int],
         path: list[str],
     ) -> None:
-        """Write maze data using the required output format."""
+        """Write maze data using the required output format.
+
+        One hexadecimal row per line, an empty line, the entry and exit
+        coordinates as "x,y" and the shortest path as a string of N/E/S/W
+        letters. Every line ends with a newline.
+        """
         with open(filename, "w", encoding="utf-8") as output:
             output.writelines(row + "\n" for row in self.encode_hex_grid())
             output.write("\n")
             output.write(f"{entry[0]},{entry[1]}\n")
             output.write(f"{exit[0]},{exit[1]}\n")
-            output.write(" ".join(path) + "\n")
+            output.write("".join(path) + "\n")
 
     def solve(self, entry: tuple[int, int],
               exit: tuple[int, int]) -> list[str]:
-        """Find a shortest path using BFS and return NESW steps."""
-        if entry == self.entry and exit == self.exit and self.solution:
-            return self.solution
+        """Find a shortest path using BFS and return NESW steps.
+
+        Returns an empty list if the exit cannot be reached. The path
+        between the configured entry and exit is cached until the grid
+        changes; a copy is always returned so callers cannot corrupt it.
+
+        Raises:
+            ValueError: If entry or exit lies outside the maze.
+        """
+        for x, y in (entry, exit):
+            if not self.is_valid_position(x, y):
+                raise ValueError(f"Invalid cell: ({x}, {y}).")
+        is_main_route = entry == self.entry and exit == self.exit
+        if is_main_route and self.solution:
+            return list(self.solution)
         queue = deque([entry])
         visited = {entry}
         parents: dict[tuple[int, int], tuple[int, int]] = {}
@@ -394,21 +480,31 @@ class MazeGenerator:
                 path.append("E")
             current = previous
         path.reverse()
-        if entry == self.entry and exit == self.exit:
-            self.solution = path
+        if is_main_route:
+            self.solution = list(path)
         return (path)
 
     def generate(self) -> None:
-        """Reset the grid and generate a maze in the configured mode."""
+        """Reset the grid and generate a maze in the configured mode.
+
+        The same random.Random instance is reused, so every call produces
+        a new maze while a given seed still reproduces the same sequence
+        of mazes. The shortest solution is computed and cached at the end.
+        """
         if (self.perfect is True):
             self.reset_grid()
             self.generate_perfect()
         else:
             self.reset_grid()
             self.generate_imperfect()
+        self.solve(self.entry, self.exit)
 
     def __destroy_dead_ends(self) -> None:
-        """Open dead-ends (cells with 3 closed walls)."""
+        """Open dead-ends (cells with 3 closed walls).
+
+        Walls on the border or touching the 42 pattern cannot be opened,
+        so a few unavoidable dead ends may remain next to them.
+        """
         walls = list(self.DIRECTIONS)
 
         for y in range(self.height):
@@ -427,7 +523,12 @@ class MazeGenerator:
         wall: int,
         max_run: int,
     ) -> None:
-        """Break sequences of `max_run` consecutive cells sharing `wall`."""
+        """Break sequences of `max_run` consecutive cells sharing `wall`.
+
+        Only a wall that remove_wall() really opened counts as a break.
+        If no wall of the current run can be opened (42 pattern), the
+        oldest cell leaves the run and the scan continues.
+        """
         streak: list[tuple[int, int]] = []
 
         for x, y in cells:
@@ -439,9 +540,17 @@ class MazeGenerator:
             if len(streak) < max_run:
                 continue
 
-            chosen = self.rng.choice(streak)
-            chosen_x, chosen_y = chosen
-            self.remove_wall(chosen_x, chosen_y, wall)
+            candidates = streak.copy()
+            self.rng.shuffle(candidates)
+            chosen: tuple[int, int] | None = None
+            for chosen_x, chosen_y in candidates:
+                if self.remove_wall(chosen_x, chosen_y, wall):
+                    chosen = (chosen_x, chosen_y)
+                    break
+
+            if chosen is None:
+                streak.pop(0)
+                continue
 
             chosen_index = streak.index(chosen)
             streak = streak[chosen_index + 1:]
@@ -490,10 +599,24 @@ class MazeGenerator:
 
         return edges
 
+    def __touches_open_3x3(self, x: int, y: int) -> bool:
+        """Return True if any 3x3 block containing (x, y) is fully open."""
+        for center_y in range(y - 1, y + 2):
+            for center_x in range(x - 1, x + 2):
+                if (1 <= center_x < self.width - 1
+                        and 1 <= center_y < self.height - 1
+                        and self.__is_open_3x3(center_x, center_y)):
+                    return True
+        return False
+
     def __open_frontier_wall(
         self, island: set[tuple[int, int]]
     ) -> bool:
-        """Open one valid closed wall separating the island from outside."""
+        """Open one valid closed wall separating the island from outside.
+
+        A wall is only kept open if it does not create a fully open 3x3
+        area, so the rule enforced by __fix_open_3x3() stays satisfied.
+        """
         frontier: list[tuple[int, int, int]] = []
 
         for x, y in sorted(island):
@@ -505,35 +628,67 @@ class MazeGenerator:
 
         self.rng.shuffle(frontier)
         for x, y, wall in frontier:
-            if self.remove_wall(x, y, wall):
-                return True
+            if not self.remove_wall(x, y, wall):
+                continue
+            if self.__touches_open_3x3(x, y):
+                self.__add_wall(x, y, wall)
+                continue
+            return True
         return False
 
-    def __ensure_two_routes(self) -> None:
-        """Ensure at least two independent routes from entry to exit."""
-        while True:
+    def __find_bridge_island(
+        self, path: list[str]
+    ) -> set[tuple[int, int]] | None:
+        """Find a single-edge bridge on `path` separating entry and exit.
+
+        Returns the entry-side component when a single closed passage on
+        `path` disconnects entry from exit, or None if two edge-disjoint
+        routes already exist (by Menger's theorem).
+        """
+        for x, y, wall in self.__path_edges(path):
+            self.__add_wall(x, y, wall)
+            island = self.__reachable_cells(self.entry)
+            self.remove_wall(x, y, wall)
+            if self.exit not in island:
+                return island
+        return None
+
+    def __ensure_two_routes(self) -> bool:
+        """Ensure at least two independent routes from entry to exit.
+
+        First checks whether a second route exists after blocking the
+        shortest path. When none is found, locates a bridge passage on
+        the shortest path and opens a valid frontier wall around that
+        cut without creating an open 3x3 area. Returns False if the
+        maze geometry makes two independent routes impossible.
+        """
+        max_attempts = 2 * self.width * self.height
+        for _ in range(max_attempts):
             first_path = self.solve(self.entry, self.exit)
             if not first_path:
-                return
+                return False
 
-            # Temporarily block path 1 to test if another route exists.
+            # Fast check: temporarily block path 1 to test for another route.
             grid_backup = [row.copy() for row in self.grid]
             for x, y, wall in self.__path_edges(first_path):
                 self.__add_wall(x, y, wall)
 
             second_path = self.solve(self.entry, self.exit)
-            if second_path:
-                self.grid = grid_backup
-                self.solution = first_path
-                return
-
-            # Restore grid and open one wall on the trapped island's frontier.
-            island = self.__reachable_cells(self.entry)
             self.grid = grid_backup
             self.solution = []
+            if second_path:
+                self.solution = first_path
+                return True
+
+            # Exact check: find a bridge on path 1 and open its frontier.
+            island = self.__find_bridge_island(first_path)
+            if island is None:
+                self.solution = first_path
+                return True
 
             if not self.__open_frontier_wall(island):
-                return
+                return False
+        return False
 
     def __is_open_3x3(self, center_x: int, center_y: int) -> bool:
         """Return True if the 3x3 block around the center has no walls."""
@@ -558,9 +713,17 @@ class MazeGenerator:
                     self.__add_wall(x, y, self.rng.choice(walls))
 
     def generate_imperfect(self) -> None:
-        """Generate an imperfect Pac-Man-like maze."""
+        """Generate an imperfect Pac-Man-like maze.
+
+        Steps: perfect DFS maze, remove dead ends, break long walls, close
+        fully open 3x3 areas and finally guarantee two independent routes
+        between entry and exit without reopening any 3x3 area.
+        """
         self.generate_perfect()
         self.__destroy_dead_ends()
         self.__break_long_walls()
-        self.__ensure_two_routes()
         self.__fix_open_3x3()
+        if not self.__ensure_two_routes():
+            print("Warning: the maze geometry does not allow two "
+                  "independent routes between entry and exit.",
+                  file=sys.stderr)
