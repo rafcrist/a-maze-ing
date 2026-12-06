@@ -1,8 +1,27 @@
+"""Configuration file reader and validator for A-Maze-ing.
+
+The file contains one KEY=VALUE pair per line. Empty lines and lines
+starting with '#' are ignored. WIDTH, HEIGHT, ENTRY, EXIT, OUTPUT_FILE and
+PERFECT are mandatory; SEED is optional.
+"""
+import os
 from typing import Optional
 
 
 class ConfigError(Exception):
     """Exception raised for configuration file and validation errors."""
+
+
+def validate_positive(value: int, key_name: str) -> None:
+    """Validate that an integer parameter is strictly positive (> 0)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(
+            f"{key_name} must be an integer, got {type(value).__name__}"
+        )
+    if value <= 0:
+        raise ConfigError(
+            f"{key_name} must be strictly positive (> 0), got {value}"
+        )
 
 
 def parse_int(value: str, key_name: str, line_num: int) -> int:
@@ -79,7 +98,6 @@ def read_raw_config(
                     )
 
                 key, value = current_line.split("=", 1)
-                "Nomalizing values under"
                 current_key = key.strip().upper()
                 current_value = value.strip()
 
@@ -105,8 +123,10 @@ def read_raw_config(
         raise ConfigError(f"FileError: '{filename}' not found")
     except PermissionError:
         raise ConfigError(f"FileError: '{filename}' permission denied")
+    except UnicodeDecodeError:
+        raise ConfigError(f"FileError: '{filename}' is not a UTF-8 text file")
     except OSError as err:
-        raise ConfigError(f"FileError: '{filename}': {err}")
+        raise ConfigError(f"FileError: '{filename}': {err.strerror}")
 
     missing_keys: list[str] = []
     for key in REQUIRED_KEYS:
@@ -135,9 +155,29 @@ class MazeConfig:
         perfect: bool,
         seed: Optional[int] = None,
     ) -> None:
+        """Store the settings after checking values that need no maze.
+
+        Rules that depend on the maze itself (minimum size, overlap with
+        the 42 pattern) are validated by MazeGenerator.
+
+        Raises:
+            ConfigError: If a value is invalid.
+        """
+        validate_positive(width, "WIDTH")
+        validate_positive(height, "HEIGHT")
 
         if not output_file.strip():
             raise ConfigError("OUTPUT_FILE value cannot be empty.")
+
+        if (
+            "\x00" in output_file
+            or output_file.endswith(os.sep)
+            or os.path.basename(output_file) in ("", ".", "..")
+            or os.path.isdir(output_file)
+        ):
+            raise ConfigError(
+                f"OUTPUT_FILE '{output_file}' is not a valid file path."
+            )
 
         if entry == exit_pos:
             raise ConfigError(
@@ -182,6 +222,11 @@ class MazeConfig:
             raw_values["EXIT"], "EXIT", line_numbers["EXIT"]
         )
         output_file = raw_values["OUTPUT_FILE"]
+        if os.path.abspath(output_file) == os.path.abspath(filename):
+            raise ConfigError(
+                f"OUTPUT_FILE '{output_file}' would overwrite the "
+                f"configuration file."
+            )
         perfect = parse_bool(
             raw_values["PERFECT"], "PERFECT", line_numbers["PERFECT"]
         )
@@ -204,28 +249,35 @@ class MazeConfig:
 
     @property
     def width(self) -> int:
+        """Return the maze width."""
         return self.__width
 
     @property
     def height(self) -> int:
+        """Return the maze height."""
         return self.__height
 
     @property
     def entry(self) -> tuple[int, int]:
+        """Return the entry coordinates."""
         return self.__entry
 
     @property
     def exit(self) -> tuple[int, int]:
+        """Return the exit coordinates."""
         return self.__exit
 
     @property
     def output_file(self) -> str:
+        """Return the output file name."""
         return self.__output_file
 
     @property
     def perfect(self) -> bool:
+        """Return True if a perfect maze was requested."""
         return self.__perfect
 
     @property
     def seed(self) -> Optional[int]:
+        """Return the optional random seed."""
         return self.__seed

@@ -1,3 +1,9 @@
+"""Terminal renderer and interactive menu for A-Maze-ing.
+
+Each maze cell is drawn as a 2x2 block of characters: walls, the closed
+cells of the 42 pattern, the entry, the exit and the optional shortest
+path are painted with ANSI colours.
+"""
 from collections.abc import Callable
 from typing import Literal
 
@@ -34,6 +40,7 @@ class MazeColors:
     """Agrupa todas as cores usadas na exibição do labirinto."""
 
     def __init__(self) -> None:
+        """Set the default colour scheme."""
         self.wall: ColorName | None = "white"
         self.closed: ColorName | None = "purple"
         self.entry: ColorName = "green"
@@ -41,6 +48,7 @@ class MazeColors:
         self.path: ColorName | None = "blue"
 
     def rotate(self) -> None:
+        """Switch to the next of the six wall/42/path colour schemes."""
         # 1 -> 2
         if (
             self.wall == "white"
@@ -170,9 +178,13 @@ def mark_path(
     mark_cell(grid, (x, y), color)
 
 
-def paint_closed_cells(build_grid_func):
+GridBuilder = Callable[[list[list[int]], MazeColors], list[list[str]]]
+
+
+def paint_closed_cells(build_grid_func: GridBuilder) -> GridBuilder:
     """Decorator que pinta as paredes das células totalmente fechadas."""
     def wrapper(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
+        """Build the grid, then paint the fully closed (42) cells."""
         grid = build_grid_func(maze, colors)
         colored_wall = colorize(WALL, colors.closed)
 
@@ -187,7 +199,7 @@ def paint_closed_cells(build_grid_func):
 
 def build_top_border(row: list[int], wall_block: str = WALL) -> list[str]:
     """Constrói a linha superior (paredes ao NORTE) de uma fileira."""
-    line_parts = []
+    line_parts: list[str] = []
     for cell in row:
         north_wall = wall_block if has_wall(cell, NORTH) else EMPTY
         line_parts.extend([wall_block, north_wall])
@@ -197,7 +209,7 @@ def build_top_border(row: list[int], wall_block: str = WALL) -> list[str]:
 
 def build_middle_section(row: list[int], wall_block: str = WALL) -> list[str]:
     """Constrói a parte central (paredes a OESTE e LESTE) de uma fileira."""
-    line_parts = []
+    line_parts: list[str] = []
     for cell in row:
         west_wall = wall_block if has_wall(cell, WEST) else EMPTY
         line_parts.extend([west_wall, EMPTY])
@@ -211,7 +223,7 @@ def build_bottom_border(
     last_row: list[int], wall_block: str = WALL
 ) -> list[str]:
     """Constrói a borda inferior (paredes ao SUL) da última fileira."""
-    line_parts = []
+    line_parts: list[str] = []
     for cell in last_row:
         south_wall = wall_block if has_wall(cell, SOUTH) else EMPTY
         line_parts.extend([wall_block, south_wall])
@@ -239,7 +251,7 @@ def clean_isolated_corners(grid: list[list[str]]) -> None:
 def build_grid(maze: list[list[int]], colors: MazeColors) -> list[list[str]]:
     """Monta o grid completo do labirinto antes de imprimir."""
     wall_block = colorize(WALL, colors.wall)
-    grid = []
+    grid: list[list[str]] = []
 
     for row in maze:
         grid.append(build_top_border(row, wall_block))
@@ -296,13 +308,9 @@ def read_menu_choice() -> int | None:
             print()
             return None
 
-        try:
-            option_int = int(option)
-            if option_int < 1 or option_int > 4:
-                raise ValueError("The value must be in the range 1-4")
-            return option_int
-        except ValueError as err:
-            print(f"Invalid option: {err}. Try again.")
+        if option in ("1", "2", "3", "4"):
+            return int(option)
+        print(f"Invalid option '{option}': choose a number from 1 to 4.")
 
 
 def parse_options(
@@ -311,12 +319,15 @@ def parse_options(
     path: list[str] | None,
     show_path: bool,
     colors: MazeColors,
-    seed: int | None = None,
     regenerate: RegenerateCallback | None = None,
 ) -> tuple[list[list[int]], list[str] | None, bool, bool]:
-    """Processa a opção escolhida no menu e retorna o novo estado."""
+    """Processa a opção escolhida no menu e retorna o novo estado.
+
+    Option 1 always regenerates, even when a SEED is configured: the
+    generator keeps advancing the same random.Random instance.
+    """
     if value == 1:
-        if seed is None and regenerate is not None:
+        if regenerate is not None:
             maze, path = regenerate()
         return maze, path, show_path, False
 
@@ -336,7 +347,6 @@ def display_maze(
     exit: tuple[int, int],
     path: list[str] | None = None,
     display_path: bool = False,
-    seed: int | None = None,
     regenerate: RegenerateCallback | None = None,
 ) -> None:
     """Exibe o labirinto no terminal e executa o menu interativo."""
@@ -372,7 +382,6 @@ def display_maze(
             current_path,
             show_path,
             active_colors,
-            seed=seed,
             regenerate=regenerate,
         )
         if should_quit:
