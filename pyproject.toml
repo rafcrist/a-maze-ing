@@ -22,7 +22,4 @@ packages = ["mazegen"]
 mazegen = ["py.typed"]
 
 [tool.mypy]
-exclude = [
-    '(^|/)(build|dist|\.venv|venv|[^/]+\.egg-info)(/|$)',
-    '(^|/)(\.git|__pycache__|\.mypy_cache|\.pytest_cache)(/|$)',
-]
+exclude = ["^(\\.venv|venv|build|dist)/"]
