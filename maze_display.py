@@ -4,6 +4,7 @@ Each maze cell is drawn as a 2x2 block of characters: walls, the closed
 cells of the 42 pattern, the entry, the exit and the optional shortest
 path are painted with ANSI colours.
 """
+import sys
 from collections.abc import Callable
 from typing import Literal
 
@@ -348,6 +349,7 @@ def display_maze(
     path: list[str] | None = None,
     display_path: bool = False,
     regenerate: RegenerateCallback | None = None,
+    warning: str | None = None,
 ) -> None:
     """Exibe o labirinto no terminal e executa o menu interativo."""
     if not maze or not maze[0]:
@@ -375,6 +377,8 @@ def display_maze(
 
         if choice != 4:
             clear_screen()
+            if choice != 1 and warning:
+                print(warning, file=sys.stderr, flush=True)
 
         current_maze, current_path, show_path, should_quit = parse_options(
             choice,

@@ -53,12 +53,18 @@ def main(argv: list[str] | None = None) -> int:
             perfect=maze_config.perfect,
         )
         grid, path = generate_maze(maze, maze_config)
+        warning = (
+            None
+            if maze.pattern_cells
+            else "Error: maze too small for the 42 pattern."
+        )
         display_maze(
             grid,
             maze_config.entry,
             maze_config.exit,
             path=path,
             regenerate=lambda: generate_maze(maze, maze_config),
+            warning=warning,
         )
     except ConfigError as err:
         print(f"ConfigError: {err}", file=sys.stderr)
