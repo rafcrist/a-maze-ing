@@ -1,4 +1,4 @@
-*This project has been created as part of the 42 curriculum by rafcrist, matertu.*
+*This project has been created as part of the 42 curriculum by rafcrist, msousa-t.*
 
 # A-Maze-ing
 
